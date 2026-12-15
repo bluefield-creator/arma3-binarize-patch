@@ -12,9 +12,14 @@ SECTION_HEADER_SIZE = 40
 SECURITY_DIRECTORY_INDEX = 4
 
 PATCH_SITES = (
-    ("search_start", 0x15AE337, bytes.fromhex("488b472833")),
-    ("search_next", 0x15AE6DF, bytes.fromhex("4983c70cff")),
-    ("add_vertex_entry", 0x15ADEC0, bytes.fromhex("488bc444894820")),
+    (0x15AE337, bytes.fromhex("488b472833")),
+    (0x15AE6DF, bytes.fromhex("4983c70cff")),
+    (0x15ADEC0, bytes.fromhex("488bc444894820")),
+    (0x11A8456, bytes.fromhex("33f689b5e8030000")),
+    (0x11A84C5, bytes.fromhex("486346104533c0")),
+    (0x159C58A, bytes.fromhex("498dbe60010000")),
+    (0x159C975, bytes.fromhex("4c8965284889b5b80000004c896da8")),
+    (0x159CD47, bytes.fromhex("488b4318ffc7")),
 )
 
 
@@ -105,12 +110,11 @@ class PortableExecutable:
 
 
 def read_patch_table(stub):
-    code_rva, search_start, search_next, add_vertex_entry, state_offset, state_size = struct.unpack_from("<6I", stub, 0)
-    return code_rva, {
-        "search_start": search_start,
-        "search_next": search_next,
-        "add_vertex_entry": add_vertex_entry,
-    }, state_offset, state_size
+    code_rva, state_offset, state_size, entry_count = struct.unpack_from("<4I", stub, 0)
+    if entry_count != len(PATCH_SITES):
+        raise ValueError(f"code has {entry_count} entry points but {len(PATCH_SITES)} patch sites are known")
+    entry_offsets = struct.unpack_from(f"<{entry_count}I", stub, 16)
+    return code_rva, entry_offsets, state_offset, state_size
 
 
 def write_jump(image, rva, target_rva, expected):
@@ -156,8 +160,8 @@ def patch(original, stub):
     image.add_section(STATE_SECTION_NAME, state_rva, state_size, 0, 0, STATE_CHARACTERISTICS)
     image.set_field("<I", image.size_of_image_offset, state_rva + align_up(state_size, image.section_alignment))
 
-    for name, rva, expected in PATCH_SITES:
-        write_jump(image, rva, code_rva + entry_offsets[name], expected)
+    for (rva, expected), entry_offset in zip(PATCH_SITES, entry_offsets):
+        write_jump(image, rva, code_rva + entry_offset, expected)
     return bytes(image.data), code_rva
 
 

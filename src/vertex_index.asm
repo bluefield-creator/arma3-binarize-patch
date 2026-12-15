@@ -1,12 +1,3 @@
-BITS 64
-default rel
-
-%define IMAGE_BASE 0x140000000
-%define CODE_RVA 0x2648000
-%define STATE_RVA 0x2649000
-ORG IMAGE_BASE + CODE_RVA
-%define IMAGE(address) ($$ + (address) - (IMAGE_BASE + CODE_RVA))
-
 %define MAX_INDICES 0x100000
 
 %define ADD_VERTEX_BODY IMAGE(0x1415adec7)
@@ -29,14 +20,6 @@ ORG IMAGE_BASE + CODE_RVA
 
 section .text
 
-patch_table:
-    dd CODE_RVA
-    dd search_start - $$
-    dd search_next - $$
-    dd add_vertex_entry - $$
-    dd state_start - $$
-    dd state_end - state_start
-
 search_start:
     mov rax, [rdi + VERTEX_TABLE]
     mov ecx, [rax + VERTEX_COUNT]
@@ -50,27 +33,35 @@ search_start:
     jne .linear
     cmp ebp, ecx
     jae .linear
+    lea r11, [rel vertex_state]
+    mov r9d, [abs gs:TEB_THREAD_ID]
+    cmp [r11 + owner_thread - vertex_state], r9d
+    je .owned
+    xor eax, eax
+    lock cmpxchg [r11 + owner_thread - vertex_state], r9d
+    jne .linear
+    mov rax, [rdi + VERTEX_TABLE]
+.owned:
     mov r8, [r14 + VECTOR_DATA]
-    lea r11, [rel state_start]
-    cmp rdi, [r11 + cached_shape - state_start]
+    cmp rdi, [r11 + cached_shape - vertex_state]
     jne .reset
-    cmp rax, [r11 + cached_table - state_start]
+    cmp rax, [r11 + cached_table - vertex_state]
     jne .reset
-    mov r9d, [r11 + synced_count - state_start]
+    mov r9d, [r11 + synced_count - vertex_state]
     cmp ecx, r9d
     jae .sync
 .reset:
-    mov ebx, [r11 + generation - state_start]
+    mov ebx, [r11 + generation - vertex_state]
     inc ebx
     jnz .store_generation
     mov ebx, 1
 .store_generation:
-    mov [r11 + generation - state_start], ebx
-    mov [r11 + cached_shape - state_start], rdi
-    mov [r11 + cached_table - state_start], rax
+    mov [r11 + generation - vertex_state], ebx
+    mov [r11 + cached_shape - vertex_state], rdi
+    mov [r11 + cached_table - vertex_state], rax
     xor r9d, r9d
 .sync:
-    mov ebx, [r11 + generation - state_start]
+    mov ebx, [r11 + generation - vertex_state]
 .sync_loop:
     cmp r9d, ecx
     jae .sync_done
@@ -79,43 +70,43 @@ search_start:
     js .sync_next
     cmp eax, MAX_INDICES
     jae .sync_next
-    mov dword [r11 + r9 * 4 + next_in_bucket - state_start], END_OF_BUCKET
-    mov [r11 + r9 * 4 + vertex_generation - state_start], ebx
-    cmp [r11 + rax * 4 + bucket_generation - state_start], ebx
+    mov dword [r11 + r9 * 4 + next_in_bucket - vertex_state], END_OF_BUCKET
+    mov [r11 + r9 * 4 + vertex_generation - vertex_state], ebx
+    cmp [r11 + rax * 4 + bucket_generation - vertex_state], ebx
     jne .sync_first
-    mov edx, [r11 + rax * 4 + bucket_tail - state_start]
-    mov [r11 + rdx * 4 + next_in_bucket - state_start], r9d
-    mov [r11 + rax * 4 + bucket_tail - state_start], r9d
+    mov edx, [r11 + rax * 4 + bucket_tail - vertex_state]
+    mov [r11 + rdx * 4 + next_in_bucket - vertex_state], r9d
+    mov [r11 + rax * 4 + bucket_tail - vertex_state], r9d
     jmp .sync_next
 .sync_first:
-    mov [r11 + rax * 4 + bucket_head - state_start], r9d
-    mov [r11 + rax * 4 + bucket_tail - state_start], r9d
-    mov [r11 + rax * 4 + bucket_generation - state_start], ebx
+    mov [r11 + rax * 4 + bucket_head - vertex_state], r9d
+    mov [r11 + rax * 4 + bucket_tail - vertex_state], r9d
+    mov [r11 + rax * 4 + bucket_generation - vertex_state], ebx
 .sync_next:
     inc r9d
     jmp .sync_loop
 .sync_done:
-    mov [r11 + synced_count - state_start], ecx
-    cmp [r11 + rbp * 4 + vertex_generation - state_start], ebx
+    mov [r11 + synced_count - vertex_state], ecx
+    cmp [r11 + rbp * 4 + vertex_generation - vertex_state], ebx
     je .walk
     cmp [r8 + rbp * 4], ebp
     jne .linear
-    mov [r11 + rbp * 4 + vertex_generation - state_start], ebx
-    cmp [r11 + rbp * 4 + bucket_generation - state_start], ebx
+    mov [r11 + rbp * 4 + vertex_generation - vertex_state], ebx
+    cmp [r11 + rbp * 4 + bucket_generation - vertex_state], ebx
     jne .own_first
-    mov edx, [r11 + rbp * 4 + bucket_head - state_start]
-    mov [r11 + rbp * 4 + next_in_bucket - state_start], edx
-    mov [r11 + rbp * 4 + bucket_head - state_start], ebp
+    mov edx, [r11 + rbp * 4 + bucket_head - vertex_state]
+    mov [r11 + rbp * 4 + next_in_bucket - vertex_state], edx
+    mov [r11 + rbp * 4 + bucket_head - vertex_state], ebp
     jmp .walk
 .own_first:
-    mov dword [r11 + rbp * 4 + next_in_bucket - state_start], END_OF_BUCKET
-    mov [r11 + rbp * 4 + bucket_head - state_start], ebp
-    mov [r11 + rbp * 4 + bucket_tail - state_start], ebp
-    mov [r11 + rbp * 4 + bucket_generation - state_start], ebx
+    mov dword [r11 + rbp * 4 + next_in_bucket - vertex_state], END_OF_BUCKET
+    mov [r11 + rbp * 4 + bucket_head - vertex_state], ebp
+    mov [r11 + rbp * 4 + bucket_tail - vertex_state], ebp
+    mov [r11 + rbp * 4 + bucket_generation - vertex_state], ebx
 .walk:
-    cmp [r11 + rbp * 4 + bucket_generation - state_start], ebx
+    cmp [r11 + rbp * 4 + bucket_generation - vertex_state], ebx
     jne .miss
-    mov ebx, [r11 + rbp * 4 + bucket_head - state_start]
+    mov ebx, [r11 + rbp * 4 + bucket_head - vertex_state]
     mov r12d, ebx
     imul r15d, ebx, 12
     mov [rsp + LOOP_NORMAL_OFFSET], r15
@@ -148,8 +139,8 @@ search_next:
     jl SEARCH_LOOP_HEAD
     jmp SEARCH_MISS
 .bucket:
-    lea r11, [rel state_start]
-    mov eax, [r11 + rbx * 4 + next_in_bucket - state_start]
+    lea r11, [rel vertex_state]
+    mov eax, [r11 + rbx * 4 + next_in_bucket - vertex_state]
     test eax, eax
     js .end
     mov ebx, eax
@@ -172,19 +163,17 @@ add_vertex_entry:
     mov [rax + 0x20], r9d
     jmp ADD_VERTEX_BODY
 
-code_end:
-    times (STATE_RVA - CODE_RVA) - (code_end - $$) db 0xcc
-
 section .bss nobits
-state_start:
+    alignb 64
+vertex_state:
 cached_shape: resq 1
 cached_table: resq 1
 synced_count: resd 1
 generation: resd 1
+owner_thread: resd 1
     alignb 64
 bucket_head: resd MAX_INDICES
 bucket_tail: resd MAX_INDICES
 bucket_generation: resd MAX_INDICES
 next_in_bucket: resd MAX_INDICES
 vertex_generation: resd MAX_INDICES
-state_end:
