@@ -20,6 +20,7 @@ PATCH_SITES = (
     (0x159C58A, bytes.fromhex("498dbe60010000")),
     (0x159C975, bytes.fromhex("4c8965284889b5b80000004c896da8")),
     (0x159CD47, bytes.fromhex("488b4318ffc7")),
+    (0x15933F5, bytes.fromhex("8b4d97418bde")),
 )
 
 

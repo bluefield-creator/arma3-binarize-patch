@@ -25,6 +25,7 @@ patch_entries:
     dd shadow_build - $$
     dd shadow_walk_start - $$
     dd shadow_walk_next - $$
+    dd ratio_lookup - $$
 patch_table_end:
 
 section .bss nobits
@@ -33,6 +34,7 @@ state_start:
 %include "vertex_index.asm"
 %include "section_faces.asm"
 %include "shadow_edges.asm"
+%include "ratio_histogram.asm"
 
 section .text
 code_end:
